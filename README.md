@@ -1,173 +1,100 @@
-# Layer 8 Quality
+# L8Test
 
-Comprehensive quality assurance and testing infrastructure for the Layer 8 ecosystem. This project provides professional-grade testing capabilities for both unit and integration testing, featuring advanced service orchestration, distributed testing topology, and comprehensive quality metrics.
+Integration testing framework for the [Layer 8](https://github.com/saichler) distributed networking ecosystem. Validates service orchestration, health propagation, transaction coordination, and replication across a multi-VNet topology.
 
-## Overview
+## What It Tests
 
-Layer 8 Quality is a state-of-the-art Go-based testing framework engineered to ensure the highest quality standards for Layer 8 networking infrastructure. It delivers a complete quality assurance environment with distributed service testing, transaction validation, performance benchmarking, and system integrity verification.
+L8Test spins up a full distributed topology — 3 VNets connected in a mesh, each with 4 VNics (12 total) — and validates:
 
-## Features
-
-- **Test Topology Management**: Create and manage test network topologies with multiple nodes
-- **Service Testing**: Comprehensive service handlers for testing REST operations (GET, POST, PUT, PATCH, DELETE)
-- **Plugin System**: Extensible plugin architecture for registry and service components
-- **Transaction Support**: Transaction management with replication capabilities
-- **Distributed Caching**: Built-in distributed cache testing
-- **Security Testing**: Integrated security testing framework
-- **System Information**: Machine fingerprinting and environment detection for reproducible testing
-- **Coverage Reporting**: Built-in test coverage reporting with HTML output
-- **Performance Metrics**: Real-time performance monitoring and benchmarking
+- **Health propagation**: Every VNic must see exactly 15 health points (all peers across all VNets)
+- **Service discovery**: All 9 service-bearing VNics are discovered by every node
+- **Transaction coordination**: Leader election and participant registration across VNets
+- **MapReduce**: Participant readiness for distributed map-reduce operations
+- **Replication**: Distributed cache replication with configurable replica count
 
 ## Project Structure
 
 ```
 go/
 ├── infra/
-│   ├── sysinfo/           # System information and environment detection
-│   ├── t_plugin/          # Plugin system components
-│   │   ├── registry/      # Registry plugin for service discovery
-│   │   └── service/       # Service plugin implementation
-│   ├── t_resources/       # Resource management for tests
-│   ├── t_service/         # Core test service implementations
-│   └── t_topology/        # Network topology management
-├── tests/                 # Test implementations
-│   ├── TestInit.go        # Test initialization and setup
-│   └── *_test.go          # Unit test files
-├── test.sh               # Main test runner script
-├── cover.html            # Coverage report output
-└── go.mod                # Go module dependencies
+│   ├── t_topology/        # Topology orchestration (VNet mesh, VNic creation, health checks)
+│   ├── t_service/         # Three service handler types (stateless, transactional, replicated)
+│   ├── t_resources/       # Test data and resource setup
+│   └── t_plugin/          # Plugin-based service and registry registration
+│       ├── registry/      # Type registration and introspection setup
+│       └── service/       # Service handler installation and activation
+├── tests/
+│   ├── TestInit.go              # Topology setup/teardown
+│   └── TestServicePointValid_test.go  # Main health validation test
+└── test.sh                # Test runner with coverage reporting
 ```
 
 ## Dependencies
 
-This project depends on several Layer 8 ecosystem modules:
+| Module | Purpose |
+|--------|---------|
+| [l8bus](https://github.com/saichler/l8bus) | Virtual networking (VNet/VNic), health propagation, protocol stack |
+| [l8services](https://github.com/saichler/l8services) | Service activation, transactions, replication cache |
+| [l8types](https://github.com/saichler/l8types) | Core interfaces (IVNic, IVNet, IResources), test protobuf types |
+| [l8reflect](https://github.com/saichler/l8reflect) | Reflection utilities, object cloning |
+| [l8srlz](https://github.com/saichler/l8srlz) | Serialization framework |
+| [l8utils](https://github.com/saichler/l8utils) | Logging, resource creation, utilities |
+| [l8ql](https://github.com/saichler/l8ql) | Query language (transitive) |
 
-- `github.com/saichler/l8services` - Service management and distributed caching
-- `github.com/saichler/l8types` - Core types and interfaces
-- `github.com/saichler/l8srlz` - Serialization framework
-- `github.com/saichler/l8utils` - Utility functions and helpers
-- `github.com/saichler/layer8` - Core Layer 8 networking
-- `github.com/saichler/reflect` - Reflection utilities
+## Service Handler Types
 
-## Getting Started
+The framework exercises three service handler types, each registered at a different service area:
 
-### Prerequisites
+| Handler | Area | Transactions | Replication | Purpose |
+|---------|------|:---:|:---:|---------|
+| `TestServiceHandler` | 0 | No | No | Basic stateless CRUD |
+| `TestServiceTransactionHandler` | 1 | Yes (voter) | No | Distributed transaction coordination |
+| `TestServiceReplicationHandler` | 2 | Yes (voter) | Yes (2 replicas) | Full replication with distributed cache |
 
-- Go 1.23.8 or later
-- Access to the Layer 8 ecosystem repositories
+All handlers support POST, PUT, PATCH, DELETE, and GET operations with atomic counters for tracking invocations.
 
-### Running Tests
+## Topology
 
-Execute the test suite using the provided test script:
+```
+VNet-1 (port 20000) ──── VNet-2 (port 30000)
+       \                       /
+        \                     /
+         VNet-3 (port 40000)
 
-```bash
-cd go/
-./test.sh
+Each VNet has 4 VNics:
+  - VNics 1-3: Service-bearing (all 3 handler types registered)
+  - VNic 4:    No services (observer node)
+
+Total: 3 VNets × 4 VNics = 12 network interfaces
+Service-bearing nodes: 9 (3 per VNet × 3 VNets)
+Expected health points per VNic: 15
 ```
 
-This script will:
-1. Initialize Go modules and fetch dependencies
-2. Set up security testing environment
-3. Run unit tests with coverage analysis
-4. Generate HTML coverage report
-5. Open coverage report in browser
+### Initialization Sequence
 
-### Manual Testing
+1. Create 3 VNets on designated ports
+2. Connect VNets in full mesh (each sees 2 external peers)
+3. Wait for VNet connectivity
+4. Create 4 VNics per VNet (3 with services, 1 without)
+5. Wait for health propagation (15 health points per VNic)
+6. Wait for service discovery (9 "Tests" service instances visible to all)
+7. Wait for transaction leader election and participant registration
+8. Wait for MapReduce participant readiness
 
-For more granular control, you can run tests manually:
+## Running Tests
 
 ```bash
-cd go/
-go mod init
-GOPROXY=direct GOPRIVATE=github.com go mod tidy
-go mod vendor
-go test -tags=unit -v -coverpkg=./infra/... -coverprofile=cover.html ./...
+cd go && ./test.sh
 ```
 
-## Quality Assurance Components
+The script fetches dependencies, runs tests with coverage, and opens the coverage report.
 
-### System Information Module
+To run a specific test:
 
-The `sysinfo` module provides machine fingerprinting capabilities for ensuring test reproducibility across different environments. It generates unique machine hashes based on:
-- Hostname and network interfaces
-- Operating system and architecture
-- CPU configuration
-- Network MAC addresses
-
-### Test Services
-
-The framework provides three types of service handlers:
-
-1. **TestServiceHandler**: Basic service operations without transactions
-2. **TestServiceTransactionHandler**: Service operations with transaction support
-3. **TestServiceReplicationHandler**: Service operations with replication and distributed caching
-
-### Test Topology
-
-The test topology manager (`TestTopology`) creates isolated network environments for testing:
-
-- Configurable number of nodes
-- Port allocation for services
-- Network isolation and cleanup
-- Logging and monitoring
-
-### Plugin System
-
-Extensible plugin architecture supports:
-
-- **Registry Plugins**: Service discovery and registration
-- **Service Plugins**: Custom service implementations
-- Dynamic loading and unloading
-- Build scripts for plugin compilation
-
-## Configuration
-
-### Test Parameters
-
-Key configuration options:
-
-- **Node Count**: Number of test nodes in topology (default: 4)
-- **Port Ranges**: Service port allocations [20000, 30000, 40000]
-- **Log Levels**: Configurable logging (Trace, Debug, Info, etc.)
-- **Replication Count**: Number of replicas for distributed services (default: 2)
-
-### Environment Variables
-
-The test framework respects standard Go environment variables:
-
-- `GOPROXY`: Go module proxy configuration
-- `GOPRIVATE`: Private module configuration
-
-## Recent Updates
-
-### Version 2025.01
-- Added system information module for environment detection
-- Enhanced test reproducibility with machine fingerprinting
-- Improved coverage reporting and metrics
-- Updated dependencies to latest versions
-- Performance optimizations in test topology management
-
-## Quality Standards
-
-Layer 8 Quality enforces strict quality standards:
-- Minimum 80% test coverage for all components
-- All tests must pass before deployment
-- Performance regression testing
-- Security vulnerability scanning
-- Code quality metrics and linting
-
-## Contributing
-
-1. Ensure all tests pass before submitting changes
-2. Add appropriate test coverage for new features (minimum 80%)
-3. Follow Go best practices and coding standards
-4. Update documentation as needed
-5. Run performance benchmarks for critical paths
+```bash
+cd go && go test -run TestServiceValid ./tests/
+```
 
 ## License
 
-This project is part of the Layer 8 ecosystem. See the LICENSE file for details.
-
----
-
-**Layer 8 Quality** - Ensuring Excellence in Network Infrastructure Testing
+Apache License, Version 2.0 — see [LICENSE](LICENSE) for details.
