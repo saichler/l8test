@@ -37,11 +37,14 @@ func createVnet(vnetPort int, level ifs.LogLevel) *vnet.VNet {
 	return _vnet
 }
 
-func createVnic(vnetPort int, vnicNum int, serviceArea int32, level ifs.LogLevel) (ifs.IVNic, *t_service.TestServiceHandler, *t_service.TestServiceTransactionHandler, *t_service.TestServiceReplicationHandler) {
+func createVnic(vnetPort int, vnicNum int, serviceArea int32, replica string, level ifs.LogLevel) (ifs.IVNic, *t_service.TestServiceHandler,
+	*t_service.TestServiceTransactionHandler, *t_service.TestServiceReplicationHandler, *t_service.TestServiceRouterHandler) {
 	_resources, alias := t_resources.CreateResources(vnetPort, vnicNum, level)
+	_resources.SysConfig().Replica = replica
 	var handler *t_service.TestServiceHandler
 	var handlerTr *t_service.TestServiceTransactionHandler
 	var handlerRep *t_service.TestServiceReplicationHandler
+	var handlerRouter *t_service.TestServiceRouterHandler
 
 	if serviceArea != -1 {
 		_resources.Registry().Register(&testtypes.TestProtoList{})
@@ -81,9 +84,18 @@ func createVnic(vnetPort int, vnicNum int, serviceArea int32, level ifs.LogLevel
 			panic(err)
 		}
 		handlerRep = hRep.(*t_service.TestServiceReplicationHandler)
+
+		sla = ifs.NewServiceLevelAgreement(&t_service.TestServiceRouterHandler{}, t_service.ServiceName, t_service.ServiceRouterArea, true, nil)
+		sla.SetServiceGroup(ServiceGroupTest)
+		sla.SetArgs(alias)
+		hRouter, err := _resources.Services().Activate(sla, _vnic)
+		if err != nil {
+			panic(err)
+		}
+		handlerRouter = hRouter.(*t_service.TestServiceRouterHandler)
 	}
 
-	return _vnic, handler, handlerTr, handlerRep
+	return _vnic, handler, handlerTr, handlerRep, handlerRouter
 }
 
 func connectVnets(vnet1, vnet2 *vnet.VNet) {

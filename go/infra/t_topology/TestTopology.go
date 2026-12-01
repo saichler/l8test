@@ -30,13 +30,14 @@ import (
 )
 
 type TestTopology struct {
-	vnets       map[string]*VNet
-	vnetsOrder  []*VNet
-	vnics       map[string]IVNic
-	handlers    map[string]*TestServiceHandler
-	trHandlers  map[string]*TestServiceTransactionHandler
-	repHandlers map[string]*TestServiceReplicationHandler
-	mtx         *sync.RWMutex
+	vnets          map[string]*VNet
+	vnetsOrder     []*VNet
+	vnics          map[string]IVNic
+	handlers       map[string]*TestServiceHandler
+	trHandlers     map[string]*TestServiceTransactionHandler
+	repHandlers    map[string]*TestServiceReplicationHandler
+	routerHandlers map[string]*TestServiceRouterHandler
+	mtx            *sync.RWMutex
 }
 
 func NewTestTopology(vnicCountPervNet int, vnetPorts []int, level LogLevel) *TestTopology {
@@ -47,6 +48,7 @@ func NewTestTopology(vnicCountPervNet int, vnetPorts []int, level LogLevel) *Tes
 	this.handlers = make(map[string]*TestServiceHandler)
 	this.trHandlers = make(map[string]*TestServiceTransactionHandler)
 	this.repHandlers = make(map[string]*TestServiceReplicationHandler)
+	this.routerHandlers = make(map[string]*TestServiceRouterHandler)
 	this.vnetsOrder = make([]*VNet, 0)
 	this.mtx = &sync.RWMutex{}
 
@@ -70,17 +72,20 @@ func NewTestTopology(vnicCountPervNet int, vnetPorts []int, level LogLevel) *Tes
 	}
 
 	Log.Info("Creating Vnics...")
+	replica := 0
 	for _, vNetPort := range vnetPorts {
 		for i := 0; i < vnicCountPervNet; i++ {
 			if i == vnicCountPervNet-1 {
-				_vnic, _, _, _ := createVnic(vNetPort, i+1, -1, level)
+				_vnic, _, _, _, _ := createVnic(vNetPort, i+1, -1, "", level)
 				this.vnics[_vnic.Resources().SysConfig().LocalAlias] = _vnic
 			} else {
-				_vnic, handler, trHandler, repHandler := createVnic(vNetPort, i+1, 0, level)
+				_vnic, handler, trHandler, repHandler, routerHandler := createVnic(vNetPort, i+1, 0, strconv.Itoa(replica), level)
+				replica++
 				this.vnics[_vnic.Resources().SysConfig().LocalAlias] = _vnic
 				this.handlers[_vnic.Resources().SysConfig().LocalAlias] = handler
 				this.trHandlers[_vnic.Resources().SysConfig().LocalAlias] = trHandler
 				this.repHandlers[_vnic.Resources().SysConfig().LocalAlias] = repHandler
+				this.routerHandlers[_vnic.Resources().SysConfig().LocalAlias] = routerHandler
 			}
 		}
 	}
@@ -324,6 +329,9 @@ func (this *TestTopology) ResetHandlers() {
 	for _, _handler := range this.repHandlers {
 		_handler.Reset()
 	}
+	for _, _handler := range this.routerHandlers {
+		_handler.Reset()
+	}
 }
 
 func (this *TestTopology) AllHandlers() []*TestServiceHandler {
@@ -370,7 +378,8 @@ func (this *TestTopology) RenewVnic(vnetNum, vnicNum int) {
 	nic := this.VnicByVnetNum(vnetNum, vnicNum)
 	oldSysConfig := nic.Resources().SysConfig()
 	nic.Shutdown()
-	_vnic, handler, trHandler, repHandler := createVnic(int(oldSysConfig.VnetPort), vnicNum, 0, Debug_Level)
+	_vnic, handler, trHandler, repHandler, routerHandler := createVnic(int(oldSysConfig.VnetPort), vnicNum, 0,
+		oldSysConfig.Replica, Debug_Level)
 	this.mtx.Lock()
 	defer this.mtx.Unlock()
 
@@ -378,6 +387,7 @@ func (this *TestTopology) RenewVnic(vnetNum, vnicNum int) {
 	this.handlers[_vnic.Resources().SysConfig().LocalAlias] = handler
 	this.trHandlers[_vnic.Resources().SysConfig().LocalAlias] = trHandler
 	this.repHandlers[_vnic.Resources().SysConfig().LocalAlias] = repHandler
+	this.routerHandlers[_vnic.Resources().SysConfig().LocalAlias] = routerHandler
 }
 
 func (this *TestTopology) SetLogLevel(lvl LogLevel) {
